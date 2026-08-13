@@ -23,8 +23,9 @@ export function NewSalePage() {
   const [verified, setVerified] = useState(false)
   const [pendingStoragePath, setPendingStoragePath] = useState<string | undefined>()
   const [pageError, setPageError] = useState<string | null>(null)
-  const [submitting, setSubmitting] = useState(false)
-  const lock = useRef(false)
+  const [isSubmittingSale, setIsSubmittingSale] = useState(false)
+  const [isRetryingProof, setIsRetryingProof] = useState(false)
+  const submissionLock = useRef(false)
   const selectedMethod = methods.find((item) => item.code === method)
   const proofRequired = Boolean(selectedMethod?.requires_proof)
 
@@ -36,10 +37,10 @@ export function NewSalePage() {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    if (lock.current || !context?.day || !user) return
+    if (submissionLock.current || !context?.day || !user) return
     if (context.day.status !== 'OPEN') return setPageError('No open business day is available.')
     if (proofRequired && !proof) return setPageError(`Payment verification proof is required for ${selectedMethod?.display_name ?? method}.`)
-    lock.current = true; setSubmitting(true); setPageError(null)
+    submissionLock.current = true; setIsSubmittingSale(true); setPageError(null)
     try {
       const saved = await createSale({ businessDayId: context.day.id, transactionType: type, quantity, paymentMethod: method })
       setTransaction({ ...saved, payment_requires_proof: proofRequired })
@@ -50,16 +51,24 @@ export function NewSalePage() {
       } else setVerified(true)
     } catch (saleError) {
       setPageError(saleError instanceof Error ? saleError.message : 'The transaction could not be saved.')
-    } finally { setSubmitting(false); lock.current = false }
+    } finally {
+      setIsSubmittingSale(false)
+      submissionLock.current = false
+    }
   }
 
   async function retryProof() {
-    if (!transaction || !user || (!proof && !pendingStoragePath) || submitting) return
-    setSubmitting(true); setPageError(null)
-    const result = await attachTransactionProof(transaction.id, user.id, proof, pendingStoragePath)
-    setVerified(result.verified); setPendingStoragePath(result.pendingStoragePath)
-    if (result.error) setPageError(result.error)
-    setSubmitting(false)
+    if (!transaction || !user || (!proof && !pendingStoragePath) || isRetryingProof) return
+    setIsRetryingProof(true); setPageError(null)
+    try {
+      const result = await attachTransactionProof(transaction.id, user.id, proof, pendingStoragePath)
+      setVerified(result.verified); setPendingStoragePath(result.pendingStoragePath)
+      if (result.error) setPageError(result.error)
+    } catch (proofError) {
+      setPageError(proofError instanceof Error ? proofError.message : 'Verification proof could not be uploaded.')
+    } finally {
+      setIsRetryingProof(false)
+    }
   }
 
   if (loading) return <LoadingState label="Preparing sale" />
@@ -76,7 +85,7 @@ export function NewSalePage() {
       <dl className="divide-y rounded-2xl border bg-white px-5 shadow-sm">
         {[['Print quantity', transaction.quantity], ['Amount', formatEtb(transaction.total_amount)], ['Payment', transaction.payment_method], ['Time', formatTime(transaction.created_at)], ['Verification', transaction.payment_requires_proof ? (verified ? 'Verified' : 'Needs attention') : 'Not required']].map(([label, value]) => <div key={label} className="flex justify-between py-3 text-sm"><dt className="text-gray-500">{label}</dt><dd className="font-semibold">{value}</dd></div>)}
       </dl>
-      {pageError && <><SalesNotice tone="warning">{pageError}</SalesNotice><button type="button" disabled={submitting} onClick={() => void retryProof()} className="min-h-12 w-full rounded-xl border border-orange-300 bg-white font-semibold text-orange-800 disabled:opacity-60">{submitting ? 'Retrying...' : 'RETRY UPLOAD'}</button></>}
+      {pageError && <><SalesNotice tone="warning">{pageError}</SalesNotice><button type="button" disabled={isRetryingProof} onClick={() => void retryProof()} className="min-h-12 w-full rounded-xl border border-orange-300 bg-white font-semibold text-orange-800 disabled:opacity-60">{isRetryingProof ? 'Retrying...' : 'RETRY UPLOAD'}</button></>}
       <Link to="/sales/new-sale" onClick={() => { setTransaction(null); setVerified(false); setPageError(null); setProof(undefined); setPendingStoragePath(undefined); setQuantity(1) }} className="flex min-h-13 items-center justify-center rounded-2xl bg-redbooth-600 font-bold text-white">New Sale</Link>
       <Link to="/sales/transactions" className="block text-center text-sm font-semibold text-gray-600">View Today's Transactions</Link>
     </div>
@@ -92,7 +101,7 @@ export function NewSalePage() {
         ? <PaymentProofPicker file={proof} onChange={setProof} onError={setPageError} />
         : method && <div className="rounded-2xl border bg-gray-50 p-4 text-sm font-medium text-gray-600">No payment proof required for {selectedMethod?.display_name ?? method}.</div>}
       {pageError && <SalesNotice>{pageError}</SalesNotice>}
-      <button disabled={submitting || price === null || !method} className="min-h-14 w-full rounded-2xl bg-redbooth-600 px-5 text-lg font-bold text-white disabled:opacity-60">{submitting ? 'Saving Sale...' : 'Confirm Sale'}</button>
+      <button disabled={isSubmittingSale || price === null || !method} className="min-h-14 w-full rounded-2xl bg-redbooth-600 px-5 text-lg font-bold text-white disabled:opacity-60">{isSubmittingSale ? 'Saving Sale...' : 'Confirm Sale'}</button>
     </form>
   )
 }
