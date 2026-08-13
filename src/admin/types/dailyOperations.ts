@@ -52,6 +52,7 @@ export type DailyOperationDetail = {
     transactions: number; prints: number; revenue: number; addedPaper: number; faultyPaper: number
     expectedRemaining: number; paymentTotals: Array<{ code: string; amount: number }>
     digitalTransactions: number; verifiedProofs: number; missingProofs: number
+    operationalTransactions: number; paperAdditions: number; faultyRecords: number
   }
   paperRecords: PaperRecord[]
   faultyRecords: PaperRecord[]

@@ -1,7 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { AdminLayout } from '../admin/layouts/AdminLayout'
 import { AdminDashboardPage } from '../admin/pages/AdminDashboardPage'
-import { AdminPlaceholderPage } from '../admin/pages/AdminPlaceholderPage'
 import { AdminTransactionsPage } from '../admin/pages/AdminTransactionsPage'
 import { AdminDailyOperationsPage } from '../admin/pages/AdminDailyOperationsPage'
 import { AdminDailyOperationDetailPage } from '../admin/pages/AdminDailyOperationDetailPage'
@@ -11,6 +10,7 @@ import { AdminWeeklyReportsPage } from '../admin/pages/AdminWeeklyReportsPage'
 import { AdminMonthlyReportsPage } from '../admin/pages/AdminMonthlyReportsPage'
 import { AdminBoothsPage } from '../admin/pages/AdminBoothsPage'
 import { AdminSalespersonsPage } from '../admin/pages/AdminSalespersonsPage'
+import { AdminPaperPage } from '../admin/pages/AdminPaperPage'
 import { RoleRedirect } from '../auth/components/RoleRedirect'
 import { LoginPage } from '../auth/pages/LoginPage'
 import { SalespersonLayout } from '../salesperson/layouts/SalespersonLayout'
@@ -34,7 +34,7 @@ export const router = createBrowserRouter([
       { path: 'transactions', element: <AdminTransactionsPage /> },
       { path: 'daily-operations', element: <AdminDailyOperationsPage /> },
       { path: 'daily-operations/:businessDayId', element: <AdminDailyOperationDetailPage /> },
-      { path: 'paper', element: <AdminPlaceholderPage title="Paper" /> },
+      { path: 'paper', element: <AdminPaperPage /> },
       { path: 'booths', element: <AdminBoothsPage /> },
       { path: 'salespersons', element: <AdminSalespersonsPage /> },
       { path: 'daily-reports', element: <AdminDailyReportsPage /> },

@@ -1,12 +1,15 @@
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { LoadingState } from '../../shared/components/LoadingState'
 import { formatRedBoothDateTime, formatRedBoothTime } from '../../shared/utils/businessDate'
 import { useAdminDailyOperationDetail } from '../hooks/useAdminDailyOperations'
 import { formatAdminEtb } from '../utils/format'
+import { RestartBusinessDayDialog } from '../components/RestartBusinessDayDialog'
 
 export function AdminDailyOperationDetailPage() {
   const { businessDayId } = useParams()
-  const { detail, loading, error } = useAdminDailyOperationDetail(businessDayId)
+  const { detail, loading, error, refresh } = useAdminDailyOperationDetail(businessDayId)
+  const [showRestart,setShowRestart]=useState(false)
   if (loading) return <LoadingState label="Loading daily operation" />
   if (error || !detail) return <div className="rounded-2xl border bg-white p-10 text-center"><p className="font-semibold text-red-700">Unable to load daily operation.</p></div>
 
@@ -16,11 +19,17 @@ export function AdminDailyOperationDetailPage() {
   const paperBalanced = day.status === 'OPEN' || (day.paperDifference ?? 0) === 0
   const revenueBalanced = day.status === 'OPEN' || (day.revenueDifference ?? 0) === 0
   const serious = day.status === 'CLOSED_WITH_DISCREPANCY' || (day.paperDifference ?? 0) !== 0 || (day.revenueDifference ?? 0) !== 0
+  const restartEligible=day.status==='OPEN'&&totals.operationalTransactions===0&&totals.paperAdditions===0&&totals.faultyRecords===0
 
   return <div className="mx-auto max-w-7xl space-y-6">
     <header className="border-b pb-6"><Link to={`/admin/daily-operations?date=${day.businessDate}`} className="text-sm font-semibold text-redbooth-600">← Daily Operations</Link><div className="mt-5 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between"><div><p className="text-xs font-bold uppercase tracking-[.2em] text-redbooth-600">{detail.booth.locationName}</p><h1 className="mt-2 text-3xl font-bold">{detail.booth.name}</h1><p className="mt-2 text-sm text-gray-500">{day.businessDate} · {detail.salespersonName}</p></div><StatusBadge status={day.status} /></div></header>
 
     {(serious || totals.missingProofs > 0 || day.status === 'PENDING_REVIEW') && <section className="flex flex-wrap gap-3">{(day.paperDifference ?? 0) !== 0 && <Alert text={`Paper Difference: ${day.paperDifference}`} serious />}{(day.revenueDifference ?? 0) !== 0 && <Alert text={`Revenue Difference: ${formatAdminEtb(day.revenueDifference ?? 0)}`} serious />}{totals.missingProofs > 0 && <Alert text={`Missing Proofs: ${totals.missingProofs}`} />}{day.status === 'PENDING_REVIEW' && <Alert text="Pending Review" />}</section>}
+
+    <section className="flex flex-col gap-3 rounded-2xl border bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+      <div><h2 className="font-bold">Opening Controls</h2><p className="mt-1 text-sm text-gray-500">Restart is available only before any sales or paper activity has been recorded.</p></div>
+      <button type="button" disabled={!restartEligible} onClick={() => setShowRestart(true)} className="min-h-11 rounded-xl border border-red-200 px-4 text-sm font-bold text-red-700 disabled:cursor-not-allowed disabled:border-gray-200 disabled:text-gray-400">Restart Business Day</button>
+    </section>
 
     <Section title="General Summary"><div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"><Info label="Salesperson" value={detail.salespersonName} /><Info label="Business Date" value={day.businessDate} /><Info label="Started At" value={formatRedBoothDateTime(day.startedAt)} /><Info label="Closed At" value={day.closedAt ? formatRedBoothDateTime(day.closedAt) : 'Not completed'} /><Info label="Transactions" value={totals.transactions} /><Info label="Prints Sold" value={totals.prints} /><Info label="Revenue" value={formatAdminEtb(totals.revenue)} /></div></Section>
 
@@ -33,6 +42,7 @@ export function AdminDailyOperationDetailPage() {
 
     <div className="grid gap-6 xl:grid-cols-2"><Section title="Closing Information">{day.status === 'OPEN' ? <p className="rounded-xl bg-green-50 p-4 text-sm font-semibold text-green-800">Business day is currently open.</p> : <div className="grid grid-cols-2 gap-4"><Info label="Closed At" value={day.closedAt ? formatRedBoothDateTime(day.closedAt) : 'Not recorded'} /><Info label="Actual Remaining" value={day.actualRemainingPaper ?? 'Not recorded'} /><Info label="Closing Status" value={day.closingStatus ?? day.status} /><Info label="Closing Notes" value={day.closingNotes ?? 'No notes'} /></div>}</Section>
       <Section title="Operation Timeline"><ol className="space-y-4">{detail.timeline.map((event) => <li key={event.id} className="flex gap-4"><time className="w-20 shrink-0 text-xs font-semibold text-gray-500">{formatRedBoothTime(event.occurredAt)}</time><div className="border-l-2 border-gray-200 pl-4"><p className="text-sm font-semibold">{event.label}</p><p className="mt-1 text-xs text-gray-500">{event.detail}</p></div></li>)}</ol></Section></div>
+    {showRestart && <RestartBusinessDayDialog detail={detail} onClose={() => setShowRestart(false)} onRestarted={refresh} />}
   </div>
 }
 

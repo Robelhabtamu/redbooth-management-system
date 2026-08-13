@@ -151,8 +151,13 @@ export async function getDailyOperationDetail(businessDayId: string): Promise<Da
       paymentTotals: [...paymentMap].map(([code, amount]) => ({ code, amount })), digitalTransactions: digitalTransactions.length,
       verifiedProofs: digitalTransactions.filter((row) => proofIds.has(String(row.id))).length,
       missingProofs: digitalTransactions.filter((row) => !proofIds.has(String(row.id))).length,
+      operationalTransactions: (transactionsResult.data ?? []).length,
+      paperAdditions: (paperResult.data ?? []).filter((row) => row.movement_type === 'ADDITION').length,
+      faultyRecords: (faultyResult.data ?? []).length,
     },
     paperRecords, faultyRecords,
     timeline,
   }
 }
+
+export async function restartBusinessDay(id:string,startingPaper:number,reason:string){const{error}=await supabase().rpc('admin_restart_business_day',{p_business_day_id:id,p_starting_paper:startingPaper,p_reason:reason});if(!error)return;const message=error.message.toLowerCase();if(message.includes('only open'))throw new Error('Only open business days can be restarted.');if(message.includes('operational activity'))throw new Error('This business day already contains operational activity and cannot be restarted.');if(message.includes('starting paper'))throw new Error('Starting paper must be zero or greater.');if(message.includes('reason'))throw new Error('A restart reason is required.');if(error.code==='42501')throw new Error('Active Admin access is required.');throw new Error('Unable to restart business day.')}

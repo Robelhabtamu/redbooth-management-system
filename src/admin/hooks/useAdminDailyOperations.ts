@@ -18,5 +18,6 @@ export function useAdminDailyOperationDetail(id: string | undefined) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => { if (!id) return; let active = true; setLoading(true); void getDailyOperationDetail(id).then((result) => { if (active) setDetail(result) }).catch(() => { if (active) setError('Unable to load daily operation.') }).finally(() => { if (active) setLoading(false) }); return () => { active = false } }, [id])
-  return { detail, loading, error }
+  const refresh=async()=>{if(!id)return;const result=await getDailyOperationDetail(id);setDetail(result);setError(null)}
+  return { detail, loading, error, refresh }
 }
