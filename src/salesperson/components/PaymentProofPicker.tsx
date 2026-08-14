@@ -11,8 +11,11 @@ type PaymentProofPickerProps = {
 export function PaymentProofPicker({ file, onChange, onError }: PaymentProofPickerProps) {
   const cameraInput = useRef<HTMLInputElement>(null)
   const galleryInput = useRef<HTMLInputElement>(null)
+  const video = useRef<HTMLVideoElement>(null)
+  const cameraStream = useRef<MediaStream | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [processing, setProcessing] = useState(false)
+  const [cameraOpen, setCameraOpen] = useState(false)
 
   useEffect(() => {
     if (!file) {
@@ -23,6 +26,15 @@ export function PaymentProofPicker({ file, onChange, onError }: PaymentProofPick
     setPreviewUrl(url)
     return () => URL.revokeObjectURL(url)
   }, [file])
+
+  useEffect(() => {
+    if (cameraOpen && video.current && cameraStream.current) {
+      video.current.srcObject = cameraStream.current
+      void video.current.play()
+    }
+  }, [cameraOpen])
+
+  useEffect(() => () => cameraStream.current?.getTracks().forEach((track) => track.stop()), [])
 
   async function selectFile(selected?: File) {
     if (!selected) return
@@ -61,11 +73,39 @@ export function PaymentProofPicker({ file, onChange, onError }: PaymentProofPick
     if (galleryInput.current) galleryInput.current.value = ''
   }
 
-  function openCamera() {
-    if (cameraInput.current) {
-      cameraInput.current.value = ''
-      cameraInput.current.click()
+  function stopCamera() {
+    cameraStream.current?.getTracks().forEach((track) => track.stop())
+    cameraStream.current = null
+    setCameraOpen(false)
+  }
+
+  async function openCamera() {
+    if (!navigator.mediaDevices?.getUserMedia) return cameraInput.current?.click()
+    setProcessing(true)
+    onError(null)
+    try {
+      cameraStream.current = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' } } })
+      setCameraOpen(true)
+    } catch {
+      onError('Camera access was unavailable. Use the gallery or allow camera permission and try again.')
+    } finally {
+      setProcessing(false)
     }
+  }
+
+  async function capturePhoto() {
+    const source = video.current
+    if (!source || !source.videoWidth || !source.videoHeight) return onError('The camera is still starting. Try again in a moment.')
+    const maxWidth = 1600
+    const scale = Math.min(1, maxWidth / source.videoWidth)
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(source.videoWidth * scale)
+    canvas.height = Math.round(source.videoHeight * scale)
+    canvas.getContext('2d')?.drawImage(source, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.88))
+    if (!blob) return onError('The camera photo could not be prepared. Please try again.')
+    stopCamera()
+    await selectFile(new File([blob], `payment-proof-${Date.now()}.jpg`, { type: 'image/jpeg' }))
   }
 
   function openGallery() {
@@ -97,7 +137,7 @@ export function PaymentProofPicker({ file, onChange, onError }: PaymentProofPick
         onChange={(event) => void selectFile(event.target.files?.[0])}
       />
 
-      {processing ? <div className="mt-4 rounded-2xl border bg-gray-50 p-8 text-center text-sm font-semibold text-gray-600">Preparing camera photo...</div> : previewUrl ? (
+      {processing ? <div className="mt-4 rounded-2xl border bg-gray-50 p-8 text-center text-sm font-semibold text-gray-600">Preparing camera...</div> : previewUrl ? (
         <div className="mt-4">
           <div className="overflow-hidden rounded-2xl border bg-gray-100">
             <img src={previewUrl} alt="Selected payment verification preview" className="h-56 w-full object-contain" />
@@ -105,20 +145,21 @@ export function PaymentProofPicker({ file, onChange, onError }: PaymentProofPick
           <p className="mt-3 text-sm font-semibold text-green-700">✓ Verification photo ready</p>
           <p className="mt-1 truncate text-xs text-gray-500">{file?.name}</p>
           <div className="mt-4 grid grid-cols-2 gap-3">
-            <button type="button" onClick={openCamera} className="min-h-12 rounded-xl border border-redbooth-200 bg-redbooth-50 px-3 text-sm font-bold text-redbooth-700">Retake Photo</button>
+            <button type="button" onClick={() => void openCamera()} className="min-h-12 rounded-xl border border-redbooth-200 bg-redbooth-50 px-3 text-sm font-bold text-redbooth-700">Retake Photo</button>
             <button type="button" onClick={openGallery} className="min-h-12 rounded-xl border bg-white px-3 text-sm font-bold text-gray-700">Change Photo</button>
           </div>
           <button type="button" onClick={clearFile} className="mt-2 min-h-11 w-full text-sm font-semibold text-gray-500">Remove photo</button>
         </div>
       ) : (
         <div className="mt-4">
-          <button type="button" onClick={openCamera} className="flex min-h-20 w-full items-center justify-center rounded-2xl border-2 border-redbooth-200 bg-redbooth-50 px-5 text-base font-bold text-redbooth-700">
+          <button type="button" onClick={() => void openCamera()} className="flex min-h-20 w-full items-center justify-center rounded-2xl border-2 border-redbooth-200 bg-redbooth-50 px-5 text-base font-bold text-redbooth-700">
             <span className="mr-2 text-xl" aria-hidden="true">📷</span> TAKE PHOTO
           </button>
           <button type="button" onClick={openGallery} className="mt-3 min-h-12 w-full rounded-xl border bg-white px-4 text-sm font-bold text-gray-700">CHOOSE FROM GALLERY</button>
           <p className="mt-3 text-center text-xs text-gray-500">Image required · Maximum 10 MB</p>
         </div>
       )}
+      {cameraOpen && <div className="fixed inset-0 z-50 flex flex-col bg-black" role="dialog" aria-modal="true" aria-label="Payment proof camera"><div className="flex items-center justify-between p-4 text-white"><p className="font-bold">Take verification photo</p><button type="button" onClick={stopCamera} className="min-h-11 rounded-xl border border-white/40 px-4 font-semibold">Cancel</button></div><video ref={video} playsInline muted className="min-h-0 flex-1 object-contain"/><div className="p-5"><button type="button" onClick={() => void capturePhoto()} className="min-h-14 w-full rounded-2xl bg-white text-lg font-bold text-gray-950">CAPTURE PHOTO</button></div></div>}
     </section>
   )
 }

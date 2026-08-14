@@ -191,29 +191,29 @@ function proofUploadError(error: { message: string; statusCode?: string | number
 
 export async function attachTransactionProof(
   transactionId: string,
-  userId: string,
+  _userId: string,
   file?: File,
   pendingStoragePath?: string,
+  clientOperationId: string = crypto.randomUUID(),
 ): Promise<ProofResult> {
-  let storagePath = pendingStoragePath
-  if (!storagePath) {
-    if (!file) return { verified: false, error: 'Choose a verification image.' }
-    storagePath = `${transactionId}/${crypto.randomUUID()}.${safeExtension(file)}`
-    const { error: uploadError } = await supabase().storage.from('transaction-proofs').upload(storagePath, file, {
-      cacheControl: '3600', upsert: false,
-    })
-    if (uploadError) return { verified: false, error: proofUploadError(uploadError), pendingStoragePath: undefined }
+  if (!file && !pendingStoragePath) return { verified: false, error: 'Choose a verification image.' }
+  const storagePath = pendingStoragePath ?? `${transactionId}/${clientOperationId}.jpg`
+  if (pendingStoragePath) {
+    const { error: existingError } = await supabase().rpc('finalize_transaction_proof', { p_transaction_id: transactionId, p_storage_path: storagePath, p_client_operation_id: clientOperationId })
+    if (!existingError) return { verified: true }
   }
-
-  const { error: recordError } = await supabase().from('transaction_proofs').insert({
-    transaction_id: transactionId,
-    storage_path: storagePath,
-    uploaded_by: userId,
+  if (!file) return { verified: false, error: 'The local verification image is unavailable.', pendingStoragePath: storagePath }
+  const { data: { session } } = await supabase().auth.getSession()
+  if (!session?.access_token) return { verified: false, error: 'Your session expired before the verification image uploaded.' }
+  const { data: uploadSession, error: sessionError } = await supabase().functions.invoke('create-proof-upload', {
+    body: { transactionId, clientOperationId, fileSize: file.size },
+    headers: { Authorization: `Bearer ${session.access_token}` },
   })
-  if (recordError) {
-    if(recordError.code==='23505')return {verified:true}
-    return { verified: false, error: 'Proof uploaded, but verification could not be recorded. Retry to finish.', pendingStoragePath: storagePath }
-  }
+  if (sessionError || !uploadSession?.path || !uploadSession?.token) return { verified: false, error: 'Sale recorded, but a secure image upload could not be prepared. Please retry.' }
+  const { error: uploadError } = await supabase().storage.from('transaction-proofs').uploadToSignedUrl(uploadSession.path, uploadSession.token, file, { contentType: 'image/jpeg', cacheControl: '3600' })
+  if (uploadError) return { verified: false, error: proofUploadError(uploadError) }
+  const { error: finalizeError } = await supabase().rpc('finalize_transaction_proof', { p_transaction_id: transactionId, p_storage_path: uploadSession.path, p_client_operation_id: clientOperationId })
+  if (finalizeError) return { verified: false, error: 'Proof uploaded securely, but verification could not be finalized. Retry to finish.', pendingStoragePath: uploadSession.path }
   return { verified: true }
 }
 

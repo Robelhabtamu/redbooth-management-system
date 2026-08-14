@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../../auth/useAuth'
 import { getSalesDayContext } from '../services/salespersonService'
 import type { SalesDayContext } from '../types'
-import { getCachedContext } from '../../offline/db/offlineDb'
 
 export function useSalesDay() {
   const { user } = useAuth()
@@ -19,8 +18,6 @@ export function useSalesDay() {
       setContext(nextContext)
       return nextContext
     } catch (loadError) {
-      const cached=await getCachedContext()
-      if(cached?.userId===user.id){setContext(cached.context);return cached.context}
       setError(loadError instanceof Error ? loadError.message : 'Sales data could not be loaded.')
       return null
     } finally {

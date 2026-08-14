@@ -21,3 +21,6 @@ enabled = true
 # validates the caller's Auth access token and ACTIVE ADMIN profile itself.
 [functions.create-salesperson]
 verify_jwt = false
+
+[functions.create-proof-upload]
+verify_jwt = false

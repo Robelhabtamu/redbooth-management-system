@@ -9,5 +9,8 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 )
 
-if('serviceWorker'in navigator)window.addEventListener('load',()=>void navigator.serviceWorker.register('/sw.js'))
-if(navigator.storage?.persist)void navigator.storage.persist()
+window.addEventListener('load', () => {
+  if ('serviceWorker' in navigator) void navigator.serviceWorker.getRegistrations().then((registrations) => Promise.all(registrations.map((registration) => registration.unregister())))
+  if ('caches' in window) void caches.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith('redbooth-shell-')).map((key) => caches.delete(key))))
+  if ('indexedDB' in window) indexedDB.deleteDatabase('redbooth-offline')
+})
