@@ -1,4 +1,4 @@
-import type { PostgrestError } from '@supabase/supabase-js'
+import { FunctionsHttpError, type PostgrestError } from '@supabase/supabase-js'
 import { getSupabaseClient } from '../../lib/supabase/client'
 import { getRedBoothBusinessDate } from '../../shared/utils/businessDate'
 import type {
@@ -189,6 +189,23 @@ function proofUploadError(error: { message: string; statusCode?: string | number
   return 'Sale recorded, but the verification image could not be uploaded. Please retry.'
 }
 
+async function proofSessionError(error: unknown) {
+  if (error instanceof FunctionsHttpError) {
+    try {
+      const body = await error.context.json() as { code?: string; error?: string }
+      if (body.code === 'USER_JWT_INVALID' || body.code === 'AUTHORIZATION_MISSING') return 'Your session expired before the verification image uploaded. Sign in and retry.'
+      if (body.code === 'PROFILE_NOT_FOUND') return 'Sale recorded, but your salesperson profile is missing.'
+      if (body.code === 'ACTIVE_PROFILE_REQUIRED') return 'Sale recorded, but your salesperson account is not active.'
+      if (body.code === 'TRANSACTION_ACCESS_DENIED') return 'Sale recorded, but this account is not allowed to attach its verification image.'
+      if (body.code === 'TRANSACTION_NOT_FOUND') return 'Sale recorded, but the transaction could not be found for verification.'
+      if (body.error) return `Sale recorded, but image upload could not start: ${body.error}`
+    } catch {
+      // Fall through to the safe generic message when the response is not JSON.
+    }
+  }
+  return 'Sale recorded, but a secure image upload could not be prepared. Please retry.'
+}
+
 export async function attachTransactionProof(
   transactionId: string,
   _userId: string,
@@ -209,7 +226,8 @@ export async function attachTransactionProof(
     body: { transactionId, clientOperationId, fileSize: file.size },
     headers: { Authorization: `Bearer ${session.access_token}` },
   })
-  if (sessionError || !uploadSession?.path || !uploadSession?.token) return { verified: false, error: 'Sale recorded, but a secure image upload could not be prepared. Please retry.' }
+  if (sessionError) return { verified: false, error: await proofSessionError(sessionError) }
+  if (!uploadSession?.path || !uploadSession?.token) return { verified: false, error: 'Sale recorded, but the upload service returned an incomplete response. Please retry.' }
   const { error: uploadError } = await supabase().storage.from('transaction-proofs').uploadToSignedUrl(uploadSession.path, uploadSession.token, file, { contentType: 'image/jpeg', cacheControl: '3600' })
   if (uploadError) return { verified: false, error: proofUploadError(uploadError) }
   const { error: finalizeError } = await supabase().rpc('finalize_transaction_proof', { p_transaction_id: transactionId, p_storage_path: uploadSession.path, p_client_operation_id: clientOperationId })
