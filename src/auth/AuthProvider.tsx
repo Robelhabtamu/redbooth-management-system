@@ -1,5 +1,5 @@
 import { AuthApiError, type PostgrestError, type Session, type User } from '@supabase/supabase-js'
-import { createContext, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { getSupabaseClient } from '../lib/supabase/client'
 import type { AuthIssue, Profile } from './types'
 
@@ -20,6 +20,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [loading, setLoading] = useState(true)
   const [issue, setIssue] = useState<AuthIssue | null>(null)
+  const sessionRevision = useRef(0)
 
   const configurationIssue = (configurationError: unknown): AuthIssue => ({
     code: 'CONFIGURATION_ERROR',
@@ -74,6 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const applySession = async (nextSession: Session | null) => {
       if (!active) return
+      const revision = ++sessionRevision.current
       setSession(nextSession)
       setIssue(null)
       if (!nextSession) {
@@ -83,9 +85,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       try {
         const nextProfile = await loadProfile(nextSession.user.id)
-        if (active) setProfile(nextProfile)
+        if (active && revision === sessionRevision.current) setProfile(nextProfile)
       } catch (profileError) {
-        if (active) {
+        if (active && revision === sessionRevision.current) {
           setProfile(null)
           const nextIssue = typeof profileError === 'object' && profileError !== null && 'code' in profileError && 'message' in profileError
             ? profileError as AuthIssue
@@ -93,10 +95,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setIssue(nextIssue)
         }
       } finally {
-        if (active) setLoading(false)
+        if (active && revision === sessionRevision.current) setLoading(false)
       }
     }
 
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setLoading(true)
+      void applySession(nextSession)
+    })
     void supabase.auth.getSession().then(({ data, error: sessionError }) => {
       if (sessionError) {
         setIssue({ code: 'SIGN_IN_FAILED', message: 'The saved Supabase session could not be restored. Please sign in again.' })
@@ -104,10 +110,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return
       }
       void applySession(data.session)
-    })
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setLoading(true)
-      void applySession(nextSession)
     })
 
     return () => {

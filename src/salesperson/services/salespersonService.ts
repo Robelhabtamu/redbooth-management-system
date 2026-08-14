@@ -1,4 +1,5 @@
 import { FunctionsHttpError, type PostgrestError } from '@supabase/supabase-js'
+import { getVerifiedSession, SessionUnavailableError } from '../../auth/sessionManager'
 import { getSupabaseClient } from '../../lib/supabase/client'
 import { getRedBoothBusinessDate } from '../../shared/utils/businessDate'
 import type {
@@ -206,6 +207,27 @@ async function proofSessionError(error: unknown) {
   return 'Sale recorded, but a secure image upload could not be prepared. Please retry.'
 }
 
+function isUnauthorizedFunctionError(error: unknown) {
+  return error instanceof FunctionsHttpError && error.context.status === 401
+}
+
+async function createProofUploadSession(transactionId: string, clientOperationId: string, fileSize: number) {
+  let session = await getVerifiedSession()
+  let result = await supabase().functions.invoke('create-proof-upload', {
+    body: { transactionId, clientOperationId, fileSize },
+    headers: { Authorization: `Bearer ${session.access_token}` },
+  })
+
+  if (isUnauthorizedFunctionError(result.error)) {
+    session = await getVerifiedSession(true)
+    result = await supabase().functions.invoke('create-proof-upload', {
+      body: { transactionId, clientOperationId, fileSize },
+      headers: { Authorization: `Bearer ${session.access_token}` },
+    })
+  }
+  return result
+}
+
 export async function attachTransactionProof(
   transactionId: string,
   _userId: string,
@@ -220,12 +242,16 @@ export async function attachTransactionProof(
     if (!existingError) return { verified: true }
   }
   if (!file) return { verified: false, error: 'The local verification image is unavailable.', pendingStoragePath: storagePath }
-  const { data: { session } } = await supabase().auth.getSession()
-  if (!session?.access_token) return { verified: false, error: 'Your session expired before the verification image uploaded.' }
-  const { data: uploadSession, error: sessionError } = await supabase().functions.invoke('create-proof-upload', {
-    body: { transactionId, clientOperationId, fileSize: file.size },
-    headers: { Authorization: `Bearer ${session.access_token}` },
-  })
+  let uploadSession: { path?: string; token?: string } | null = null
+  let sessionError: unknown = null
+  try {
+    const result = await createProofUploadSession(transactionId, clientOperationId, file.size)
+    uploadSession = result.data as { path?: string; token?: string } | null
+    sessionError = result.error
+  } catch (error) {
+    if (error instanceof SessionUnavailableError) return { verified: false, error: error.message }
+    return { verified: false, error: 'Sale recorded, but the secure upload service could not be reached. Please retry.' }
+  }
   if (sessionError) return { verified: false, error: await proofSessionError(sessionError) }
   if (!uploadSession?.path || !uploadSession?.token) return { verified: false, error: 'Sale recorded, but the upload service returned an incomplete response. Please retry.' }
   const { error: uploadError } = await supabase().storage.from('transaction-proofs').uploadToSignedUrl(uploadSession.path, uploadSession.token, file, { contentType: 'image/jpeg', cacheControl: '3600' })

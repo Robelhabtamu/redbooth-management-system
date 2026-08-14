@@ -6,7 +6,13 @@ let client: ReturnType<typeof createClient> | undefined
 export function getSupabaseClient() {
   if (!client) {
     const { supabaseUrl, supabaseAnonKey } = getPublicEnv()
-    client = createClient(supabaseUrl, supabaseAnonKey)
+    client = createClient(supabaseUrl, supabaseAnonKey, {
+      auth: {
+        autoRefreshToken: true,
+        persistSession: true,
+        detectSessionInUrl: true,
+      },
+    })
   }
 
   return client
