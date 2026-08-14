@@ -17,6 +17,7 @@ const supabase = () => getSupabaseClient()
 function friendlyError(error: PostgrestError | Error | null, fallback: string) {
   if (!error) return fallback
   const message = error.message.toLowerCase()
+  if (message.includes('failed to fetch') || message.includes('networkerror') || message.includes('load failed')) return 'Network connection unavailable.'
   if ('code' in error && (error.code === '42501' || message.includes('permission denied'))) return 'You do not have permission to perform this action.'
   if (message.includes('jwt') || message.includes('session')) return 'Your session has expired. Please sign in again.'
   if (message.includes('already been closed')) return "Today's business day has already been closed."
@@ -158,12 +159,16 @@ export async function createSale(input: {
   transactionType: TransactionType
   quantity: number
   paymentMethod: string
+  clientOperationId?: string
+  clientCreatedAt?: string
 }): Promise<SaleTransaction> {
   const { data, error } = await supabase().rpc('create_transaction', {
     p_business_day_id: input.businessDayId,
     p_transaction_type: input.transactionType,
     p_quantity: input.quantity,
     p_payment_method: input.paymentMethod,
+    p_client_operation_id: input.clientOperationId ?? crypto.randomUUID(),
+    p_client_created_at: input.clientCreatedAt ?? new Date().toISOString(),
   })
   if (error) throw new Error(friendlyError(error, 'The transaction could not be saved. Please try again.'))
   return data as SaleTransaction
@@ -172,6 +177,16 @@ export async function createSale(input: {
 function safeExtension(file: File) {
   const extension = file.name.split('.').pop()?.toLowerCase()
   return extension && /^[a-z0-9]{1,8}$/.test(extension) ? extension : 'jpg'
+}
+
+function proofUploadError(error: { message: string; statusCode?: string | number }) {
+  const message = error.message.toLowerCase()
+  if (message.includes('mime') || message.includes('content type')) return 'This image format is not supported. Use JPEG, PNG, WebP, HEIC, or HEIF.'
+  if (message.includes('maximum') || message.includes('too large') || String(error.statusCode) === '413') return 'The verification image is larger than the 10 MB limit.'
+  if (message.includes('row-level security') || message.includes('unauthorized') || String(error.statusCode) === '403') return 'The sale was recorded, but your account could not upload its verification image.'
+  if (message.includes('jwt') || String(error.statusCode) === '401') return 'Your session expired before the verification image uploaded. Sign in and retry.'
+  if (message.includes('fetch') || message.includes('network')) return 'Sale recorded, but the verification image is waiting for a stable connection.'
+  return 'Sale recorded, but the verification image could not be uploaded. Please retry.'
 }
 
 export async function attachTransactionProof(
@@ -187,7 +202,7 @@ export async function attachTransactionProof(
     const { error: uploadError } = await supabase().storage.from('transaction-proofs').upload(storagePath, file, {
       cacheControl: '3600', upsert: false,
     })
-    if (uploadError) return { verified: false, error: 'Sale recorded, but verification photo could not be uploaded.', pendingStoragePath: undefined }
+    if (uploadError) return { verified: false, error: proofUploadError(uploadError), pendingStoragePath: undefined }
   }
 
   const { error: recordError } = await supabase().from('transaction_proofs').insert({
@@ -195,7 +210,10 @@ export async function attachTransactionProof(
     storage_path: storagePath,
     uploaded_by: userId,
   })
-  if (recordError) return { verified: false, error: 'Proof uploaded, but verification could not be recorded. Retry to finish.', pendingStoragePath: storagePath }
+  if (recordError) {
+    if(recordError.code==='23505')return {verified:true}
+    return { verified: false, error: 'Proof uploaded, but verification could not be recorded. Retry to finish.', pendingStoragePath: storagePath }
+  }
   return { verified: true }
 }
 

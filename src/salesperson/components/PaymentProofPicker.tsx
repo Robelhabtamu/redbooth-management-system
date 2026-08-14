@@ -12,6 +12,7 @@ export function PaymentProofPicker({ file, onChange, onError }: PaymentProofPick
   const cameraInput = useRef<HTMLInputElement>(null)
   const galleryInput = useRef<HTMLInputElement>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [processing, setProcessing] = useState(false)
 
   useEffect(() => {
     if (!file) {
@@ -23,9 +24,10 @@ export function PaymentProofPicker({ file, onChange, onError }: PaymentProofPick
     return () => URL.revokeObjectURL(url)
   }, [file])
 
-  function selectFile(selected?: File) {
+  async function selectFile(selected?: File) {
     if (!selected) return
-    if (!selected.type.startsWith('image/')) {
+    const isHeic = /\.(heic|heif)$/i.test(selected.name) || /image\/(heic|heif)/i.test(selected.type)
+    if (!selected.type.startsWith('image/') && !isHeic) {
       onChange(undefined)
       onError('Please select an image.')
       return
@@ -36,7 +38,20 @@ export function PaymentProofPicker({ file, onChange, onError }: PaymentProofPick
       return
     }
     onError(null)
-    onChange(selected)
+    if (!isHeic) return onChange(selected)
+    setProcessing(true)
+    try {
+      const { default: heic2any } = await import('heic2any')
+      const converted = await heic2any({ blob: selected, toType: 'image/jpeg', quality: 0.9 })
+      const jpeg = Array.isArray(converted) ? converted[0] : converted
+      const baseName = selected.name.replace(/\.(heic|heif)$/i, '') || 'payment-proof'
+      onChange(new File([jpeg], `${baseName}.jpg`, { type: 'image/jpeg', lastModified: Date.now() }))
+    } catch {
+      onChange(undefined)
+      onError('This HEIC photo could not be prepared. Change the camera format to Most Compatible or choose a JPEG image.')
+    } finally {
+      setProcessing(false)
+    }
   }
 
   function clearFile() {
@@ -71,7 +86,7 @@ export function PaymentProofPicker({ file, onChange, onError }: PaymentProofPick
         capture="environment"
         aria-label="Take payment verification photo with rear camera"
         className="sr-only"
-        onChange={(event) => selectFile(event.target.files?.[0])}
+        onChange={(event) => void selectFile(event.target.files?.[0])}
       />
       <input
         ref={galleryInput}
@@ -79,10 +94,10 @@ export function PaymentProofPicker({ file, onChange, onError }: PaymentProofPick
         accept="image/*"
         aria-label="Choose payment verification photo from gallery"
         className="sr-only"
-        onChange={(event) => selectFile(event.target.files?.[0])}
+        onChange={(event) => void selectFile(event.target.files?.[0])}
       />
 
-      {previewUrl ? (
+      {processing ? <div className="mt-4 rounded-2xl border bg-gray-50 p-8 text-center text-sm font-semibold text-gray-600">Preparing camera photo...</div> : previewUrl ? (
         <div className="mt-4">
           <div className="overflow-hidden rounded-2xl border bg-gray-100">
             <img src={previewUrl} alt="Selected payment verification preview" className="h-56 w-full object-contain" />

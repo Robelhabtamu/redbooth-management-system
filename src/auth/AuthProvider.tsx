@@ -2,6 +2,7 @@ import { AuthApiError, type PostgrestError, type Session, type User } from '@sup
 import { createContext, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { getSupabaseClient } from '../lib/supabase/client'
 import type { AuthIssue, Profile } from './types'
+import { getCachedProfile, putCachedProfile } from '../offline/db/offlineDb'
 
 type AuthContextValue = {
   session: Session | null
@@ -51,14 +52,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .eq('id', userId)
       .maybeSingle()
 
-    if (profileError) throw profileQueryIssue(profileError)
+    if (profileError) { const cached=await getCachedProfile();if(!navigator.onLine&&cached?.userId===userId)return cached.profile as Profile;throw profileQueryIssue(profileError) }
     if (!data) {
       throw {
         code: 'PROFILE_NOT_FOUND',
         message: 'Authentication succeeded, but no accessible profile row was found for this user. Create the matching profile or verify its self-read RLS policy.',
       } satisfies AuthIssue
     }
-    return data as Profile
+    const profile=data as Profile
+    await putCachedProfile({id:'cached-profile',userId,profile})
+    return profile
   }, [])
 
   useEffect(() => {
